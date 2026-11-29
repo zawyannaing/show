@@ -51,10 +51,13 @@ export const HerbMonographModal: React.FC<HerbMonographModalProps> = ({
         {/* Header Image & Status Bar */}
         <div className="relative h-64 sm:h-72 w-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
           <img
-            src={herb.imageUrl}
+            src={herb.imageUrl || 'https://images.unsplash.com/photo-1546842931-886c185b4c8c?auto=format&fit=crop&w=800&q=80'}
             alt={herb.scientificName}
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover"
+            onError={(e) => {
+              (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546842931-886c185b4c8c?auto=format&fit=crop&w=800&q=80';
+            }}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent"></div>
 

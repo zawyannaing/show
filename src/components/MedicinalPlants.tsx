@@ -171,11 +171,14 @@ export const MedicinalPlants: React.FC<MedicinalPlantsProps> = ({
                 {/* Botanical Plant Image */}
                 <div className="w-full h-48 overflow-hidden relative bg-neutral-100 dark:bg-neutral-800 comfort:bg-[#f2e9d8]">
                   <img
-                    src={herb.imageUrl}
+                    src={herb.imageUrl || 'https://images.unsplash.com/photo-1546842931-886c185b4c8c?auto=format&fit=crop&w=600&q=80'}
                     alt={herb.englishName}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     loading="lazy"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546842931-886c185b4c8c?auto=format&fit=crop&w=600&q=80';
+                    }}
                   />
                   <span className="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-black/80 backdrop-blur-md text-white text-[10px] font-bold tracking-wider uppercase font-myanmar">
                     {language === 'my' 

@@ -144,11 +144,14 @@ export const HerbCatalogModal: React.FC<HerbCatalogModalProps> = ({
                     <div>
                       <div className="h-36 rounded-xl overflow-hidden mb-3 bg-neutral-100 dark:bg-neutral-800 relative">
                         <img
-                          src={herb.imageUrl}
+                          src={herb.imageUrl || 'https://images.unsplash.com/photo-1546842931-886c185b4c8c?auto=format&fit=crop&w=400&q=80'}
                           alt={herb.scientificName}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           loading="lazy"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546842931-886c185b4c8c?auto=format&fit=crop&w=400&q=80';
+                          }}
                         />
                         <div className="absolute top-2 right-2 bg-black/80 text-white text-[9px] font-bold px-2 py-0.5 rounded-full uppercase font-myanmar">
                           {localized.chemicalFamily}

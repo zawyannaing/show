@@ -22,7 +22,8 @@ import {
   getManagedHerbs, 
   getManagedProtocols, 
   getManagedHotlines, 
-  getManagedSeniorTopics 
+  getManagedSeniorTopics,
+  syncHerbsWithServer 
 } from './lib/contentManager';
 import { Herb, EmergencyProtocol, ActiveSection, ThemeMode, FontSize } from './types';
 import { useAuth } from './hooks/useAuth';
@@ -123,6 +124,9 @@ export default function App() {
 
   // Listen for real-time section content updates across the entire app
   useEffect(() => {
+    // Initial sync with backend server so all devices fetch latest plants and photos
+    syncHerbsWithServer();
+
     const handleContentUpdate = () => {
       setCurrentHerbs(getManagedHerbs());
       setCurrentProtocols(getManagedProtocols());

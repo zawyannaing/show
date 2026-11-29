@@ -31,6 +31,7 @@ import { uploadImage } from '../lib/storageHelper';
 import {
   getManagedHerbs,
   saveManagedHerbs,
+  deduplicateHerbs,
   resetHerbsToDefault,
   getManagedProtocols,
   saveManagedProtocols,
@@ -176,6 +177,18 @@ export const SectionContentManager: React.FC<SectionManagerProps> = ({
   const [protocols, setProtocols] = useState<EmergencyProtocol[]>(() => getManagedProtocols());
   const [hotlines, setHotlines] = useState<EmergencyHotline[]>(() => getManagedHotlines());
 
+  // Listen for real-time section content updates across all tabs/windows
+  useEffect(() => {
+    const handleUpdate = () => {
+      setHerbs(getManagedHerbs());
+      setSymptoms(getManagedSymptoms());
+      setProtocols(getManagedProtocols());
+      setHotlines(getManagedHotlines());
+    };
+    window.addEventListener('tmhip_content_updated', handleUpdate);
+    return () => window.removeEventListener('tmhip_content_updated', handleUpdate);
+  }, []);
+
   // Editing states
   const [editingHerb, setEditingHerb] = useState<Herb | null>(null);
   const [isNewHerb, setIsNewHerb] = useState(false);
@@ -214,7 +227,16 @@ export const SectionContentManager: React.FC<SectionManagerProps> = ({
       const filePath = `admin/plants/${cleanFileName}`;
 
       const uploadResult = await uploadImage(result.file, filePath);
-      setEditingHerb(prev => prev ? { ...prev, imageUrl: uploadResult.publicUrl } : null);
+      const updatedHerb = { ...editingHerb, imageUrl: uploadResult.publicUrl };
+      setEditingHerb(updatedHerb);
+
+      // Instantly auto-connect and persist photo update to plants section if editing an existing plant
+      if (!isNewHerb) {
+        const nextHerbs = deduplicateHerbs(herbs.map(h => (h.id === updatedHerb.id ? updatedHerb : h)));
+        setHerbs(nextHerbs);
+        saveManagedHerbs(nextHerbs);
+        showNotification(language === 'my' ? 'အပင်ဓာတ်ပုံကို ဆေးဖက်ဝင်အပင်များကဏ္ဍသို့ ချက်ချင်းချိတ်ဆက်သိမ်းဆည်းပြီးပါပြီ' : 'Plant photo updated and connected to plants section!');
+      }
     } catch (err: any) {
       console.error('Failed to compress/upload herb image:', err);
       alert(language === 'my' ? 'ပုံတင်ရာတွင် အမှားအယွင်းရှိပါသည်' : 'Failed to upload image');
@@ -241,12 +263,42 @@ export const SectionContentManager: React.FC<SectionManagerProps> = ({
   const handleSaveHerb = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingHerb) return;
+
     let updated: Herb[];
     if (isNewHerb) {
-      updated = [editingHerb, ...herbs];
+      // Check if a plant with matching scientific name, Myanmar name, or English name already exists to prevent duplicate entries
+      const targetSci = (editingHerb.scientificName || '').trim().toLowerCase();
+      const targetMy = (editingHerb.myanmarName || '').trim().toLowerCase();
+      const targetEn = (editingHerb.englishName || '').trim().toLowerCase();
+
+      const existingIndex = herbs.findIndex(h => {
+        const sci = (h.scientificName || '').trim().toLowerCase();
+        const my = (h.myanmarName || '').trim().toLowerCase();
+        const en = (h.englishName || '').trim().toLowerCase();
+        return (targetSci && sci === targetSci) ||
+               (targetMy && my === targetMy) ||
+               (targetEn && en === targetEn);
+      });
+
+      if (existingIndex >= 0) {
+        // Merge into existing plant entry to eliminate duplicates
+        const existing = herbs[existingIndex];
+        const merged: Herb = {
+          ...existing,
+          ...editingHerb,
+          id: existing.id,
+          imageUrl: editingHerb.imageUrl || existing.imageUrl
+        };
+        const next = [...herbs];
+        next[existingIndex] = merged;
+        updated = deduplicateHerbs(next);
+      } else {
+        updated = deduplicateHerbs([editingHerb, ...herbs]);
+      }
     } else {
-      updated = herbs.map(h => (h.id === editingHerb.id ? editingHerb : h));
+      updated = deduplicateHerbs(herbs.map(h => (h.id === editingHerb.id ? editingHerb : h)));
     }
+
     setHerbs(updated);
     saveManagedHerbs(updated);
 

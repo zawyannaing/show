@@ -610,6 +610,129 @@ app.post(['/api/upload', '/api/storage/upload'], async (req, res) => {
   }
 });
 
+// Helper for server-side herb deduplication
+function serverNormalizeKey(str?: string | null): string {
+  if (!str) return '';
+  return str.toLowerCase().replace(/[\s\-_.,()]/g, '').trim();
+}
+
+function serverDeduplicateHerbs(herbs: any[]): any[] {
+  if (!Array.isArray(herbs)) return [];
+  const seenIds = new Set<string>();
+  const seenScientific = new Set<string>();
+  const seenMyanmar = new Set<string>();
+  const seenEnglish = new Set<string>();
+  const result: any[] = [];
+
+  for (const herb of herbs) {
+    if (!herb || (!herb.id && !herb.scientificName && !herb.myanmarName)) continue;
+    const normId = serverNormalizeKey(herb.id);
+    const normSci = serverNormalizeKey(herb.scientificName);
+    const normMy = serverNormalizeKey(herb.myanmarName);
+    const normEn = serverNormalizeKey(herb.englishName);
+
+    const isDup = (normId && seenIds.has(normId)) ||
+                  (normSci && seenScientific.has(normSci)) ||
+                  (normMy && seenMyanmar.has(normMy) && normEn && seenEnglish.has(normEn));
+
+    if (isDup) {
+      const idx = result.findIndex(h => 
+        (normId && serverNormalizeKey(h.id) === normId) ||
+        (normSci && serverNormalizeKey(h.scientificName) === normSci) ||
+        (normMy && serverNormalizeKey(h.myanmarName) === normMy) ||
+        (normEn && serverNormalizeKey(h.englishName) === normEn)
+      );
+      if (idx !== -1) {
+        const existing = result[idx];
+        const hasCustom = herb.imageUrl && (herb.imageUrl.includes('supabase') || herb.imageUrl.includes('uploads') || herb.imageUrl.startsWith('data:'));
+        const existingHasCustom = existing.imageUrl && (existing.imageUrl.includes('supabase') || existing.imageUrl.includes('uploads') || existing.imageUrl.startsWith('data:'));
+        const chosenImage = hasCustom ? herb.imageUrl : (existingHasCustom ? existing.imageUrl : (herb.imageUrl || existing.imageUrl));
+
+        result[idx] = {
+          ...existing,
+          ...herb,
+          id: existing.id || herb.id,
+          imageUrl: chosenImage
+        };
+      }
+      continue;
+    }
+
+    if (normId) seenIds.add(normId);
+    if (normSci) seenScientific.add(normSci);
+    if (normMy) seenMyanmar.add(normMy);
+    if (normEn) seenEnglish.add(normEn);
+    result.push(herb);
+  }
+  return result;
+}
+
+// Managed Plants (Herbs) Persistence & Cross-Device Sync Endpoints
+const PLANTS_DATA_DIR = path.join(process.cwd(), 'data');
+const PLANTS_DATA_FILE = path.join(PLANTS_DATA_DIR, 'custom_plants.json');
+
+app.get(['/api/plants', '/plants'], (req, res) => {
+  try {
+    if (fs.existsSync(PLANTS_DATA_FILE)) {
+      const raw = fs.readFileSync(PLANTS_DATA_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      const cleanList = serverDeduplicateHerbs(parsed);
+      res.json({ success: true, herbs: cleanList });
+      return;
+    }
+    res.json({ success: true, herbs: [] });
+  } catch (err: any) {
+    console.error('Failed to read plants data:', err?.message || err);
+    res.status(500).json({ error: 'Failed to read plants data', herbs: [] });
+  }
+});
+
+app.post(['/api/plants', '/plants'], (req, res) => {
+  try {
+    if (!fs.existsSync(PLANTS_DATA_DIR)) {
+      fs.mkdirSync(PLANTS_DATA_DIR, { recursive: true });
+    }
+
+    const { herbs, herb, reset } = req.body || {};
+
+    if (reset) {
+      if (fs.existsSync(PLANTS_DATA_FILE)) {
+        fs.unlinkSync(PLANTS_DATA_FILE);
+      }
+      res.json({ success: true, reset: true });
+      return;
+    }
+
+    let currentList: any[] = [];
+    if (fs.existsSync(PLANTS_DATA_FILE)) {
+      try {
+        currentList = JSON.parse(fs.readFileSync(PLANTS_DATA_FILE, 'utf-8'));
+      } catch {
+        currentList = [];
+      }
+    }
+
+    if (Array.isArray(herbs)) {
+      const cleanList = serverDeduplicateHerbs(herbs);
+      fs.writeFileSync(PLANTS_DATA_FILE, JSON.stringify(cleanList, null, 2), 'utf-8');
+      res.json({ success: true, count: cleanList.length, herbs: cleanList });
+      return;
+    }
+
+    if (herb && typeof herb === 'object') {
+      const updated = serverDeduplicateHerbs([herb, ...currentList]);
+      fs.writeFileSync(PLANTS_DATA_FILE, JSON.stringify(updated, null, 2), 'utf-8');
+      res.json({ success: true, count: updated.length, herb });
+      return;
+    }
+
+    res.status(400).json({ error: 'Missing herbs or herb in request body' });
+  } catch (err: any) {
+    console.error('Failed to save plants data:', err?.message || err);
+    res.status(500).json({ error: 'Failed to save plants data' });
+  }
+});
+
 // AI Doctor Medicine Photo Identification endpoint
 app.post(['/api/medicine/identify', '/medicine/identify'], async (req, res) => {
   try {
